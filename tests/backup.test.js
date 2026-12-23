@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { backupsConfigured, encryptBackup, decryptBackup } from '../server/backupCrypto.js';
 import { encodeBackupRecord, decodeBackupRecord, backupPathname } from '../server/backupBlobStore.js';
-import { createHandler } from '../api/backup.js';
+import { createHandler, isCronRequest } from '../api/backup.js';
 import { emptyState } from '../shared/schema.js';
 import { token, cookie } from '../server/auth.js';
 
@@ -175,6 +175,38 @@ test('backup API: an invalid cron secret falls through to normal session auth an
   const res = response();
   await createHandler({}, () => false)({method:'GET', headers:{authorization:'Bearer wrong-secret'}}, res);
   assert.equal(res.code, 401);
+});
+
+test('isCronRequest accepts the configured bearer secret and rejects missing, wrong, or mismatched-length headers', () => {
+  const previous = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = 'test-only-cron-secret';
+  try {
+    assert.equal(isCronRequest({headers:{authorization:'Bearer test-only-cron-secret'}}), true);
+    assert.equal(isCronRequest({headers:{authorization:'Bearer wrong-secret'}}), false);
+    assert.equal(isCronRequest({headers:{authorization:'Bearer x'}}), false);
+    assert.equal(isCronRequest({headers:{authorization:`Bearer ${'x'.repeat(200)}`}}), false);
+    assert.equal(isCronRequest({headers:{authorization:'test-only-cron-secret'}}), false);
+    assert.equal(isCronRequest({headers:{}}), false);
+    assert.equal(isCronRequest({headers:{authorization:['Bearer test-only-cron-secret']}}), false);
+    delete process.env.CRON_SECRET;
+    assert.equal(isCronRequest({headers:{authorization:'Bearer test-only-cron-secret'}}), false);
+  } finally {
+    process.env.CRON_SECRET = previous;
+  }
+});
+
+test('backup API: a cron secret of a different length is rejected without throwing', async () => {
+  const short = response();
+  await createHandler({}, () => false)({method:'GET', headers:{authorization:'Bearer x'}}, short);
+  assert.equal(short.code, 401);
+
+  const long = response();
+  await createHandler({}, () => false)({method:'GET', headers:{authorization:`Bearer ${'x'.repeat(200)}`}}, long);
+  assert.equal(long.code, 401);
+
+  const missing = response();
+  await createHandler({}, () => false)({method:'GET', headers:{}}, missing);
+  assert.equal(missing.code, 401);
 });
 
 test('backup API: authenticated members list backup history without exposing ciphertext', async () => {

@@ -1,0 +1,61 @@
+name: Staging smoke test
+
+# Vercel reports every preview/staging/production deployment through this event.
+# This workflow is separate from Verify NorthStar Prep so a Production deploy
+# cannot skip the PR/push CI jobs and leave a skipped "Verify NorthStar Prep"
+# run on main. The job itself always runs: pending, failed, and Production
+# statuses exit successfully after logging why the smoke test was not needed,
+# instead of concluding the whole workflow as skipped.
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+jobs:
+  # Confirms a preview or staging deployment's own database is reachable before
+  # anyone promotes it to production. Production deployments themselves are left
+  # alone: they serve live household traffic the moment they go live rather than
+  # waiting on a smoke test.
+  staging-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Decide whether this deployment should be smoke-tested
+        id: gate
+        env:
+          STATE: ${{ github.event.deployment_status.state }}
+          ENVIRONMENT: ${{ github.event.deployment.environment }}
+          SMOKE_TEST_URL: ${{ github.event.deployment_status.environment_url }}
+        run: |
+          echo "Deployment status=${STATE} environment=${ENVIRONMENT} url=${SMOKE_TEST_URL}"
+          if [ "$STATE" != "success" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping smoke test until the deployment reports success."
+          elif [ "$ENVIRONMENT" = "Production" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Production deployments skip the staging smoke test."
+          elif [ -z "$SMOKE_TEST_URL" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No environment URL was reported; nothing to smoke-test."
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          node-version: 22
+      - name: Smoke test ${{ github.event.deployment_status.environment_url }}
+        if: steps.gate.outputs.run == 'true'
+        # VERCEL_AUTOMATION_BYPASS_SECRET (from Project Settings -> Deployment Protection ->
+        # Protection Bypass for Automation) lets this reach deployments behind Vercel
+        # Authentication; see README. Empty/unset if that secret hasn't been configured yet.
+        # The URL arrives in the webhook payload, so it reaches the script as an environment
+        # variable (scripts/smoketest.js reads SMOKE_TEST_URL) rather than being spliced into
+        # the shell command.
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          SMOKE_TEST_URL: ${{ github.event.deployment_status.environment_url }}
+        run: node scripts/smoketest.js

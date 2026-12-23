@@ -6,7 +6,7 @@ import { nextReminderDueDate, effectiveReminderDueDate, isReminderOverdue, isMed
 import { kitCompleteness } from '../shared/kits.js';
 import { checklistCatalog } from '../shared/checklists.js';
 import { categories } from '../shared/schema.js';
-import { token, validSession, hashPassword, verifyPassword, hashToken, randomToken, cookie, sameOrigin } from '../server/auth.js';
+import { token, validSession, hashPassword, verifyPassword, hashToken, randomToken, cookie, sameOrigin, secretsEqual } from '../server/auth.js';
 import { createHandler } from '../api/hub.js';
 import { createHandler as createSessionHandler } from '../api/session.js';
 import { createHandler as createMembersHandler } from '../api/members.js';
@@ -196,6 +196,15 @@ test('invitation tokens are opaque, single-use secrets that hash deterministical
   assert.ok(t.length>20);
   assert.equal(hashToken(t),hashToken(t));
   assert.notEqual(hashToken(t),hashToken(randomToken()));
+});
+test('secretsEqual accepts matching strings and rejects mismatches, including different lengths, without throwing',()=>{
+  assert.equal(secretsEqual('Bearer cron-secret','Bearer cron-secret'),true);
+  assert.equal(secretsEqual('Bearer cron-secret','Bearer cron-secreT'),false);
+  assert.equal(secretsEqual('short','a-much-longer-secret-value'),false);
+  assert.equal(secretsEqual('a-much-longer-secret-value','short'),false);
+  assert.equal(secretsEqual('','Bearer cron-secret'),false);
+  assert.equal(secretsEqual(undefined,'Bearer cron-secret'),false);
+  assert.equal(secretsEqual(['Bearer cron-secret'],'Bearer cron-secret'),false);
 });
 test('sessions carry the signed-in user, reject tampering/expiry, and rotating SESSION_SECRET invalidates them',()=>{
   const now=Date.now();const value=token('user-1',now);

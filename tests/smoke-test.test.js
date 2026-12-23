@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { readFileSync } from 'node:fs';
 
 const run = promisify(execFile);
 
@@ -60,6 +61,22 @@ test('smoke test sends the Vercel protection bypass header when configured', asy
     });
     assert.equal(receivedHeader, 'secret-value');
   } finally { server.close(); }
+});
+
+test('Verify CI is not triggered by deployments, and the staging smoke test stays off Production', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const smoke = readFileSync(new URL('../.github/workflows/staging-smoke-test.yml', import.meta.url), 'utf8');
+  assert.match(ci, /^on:\n  pull_request:/m);
+  assert.doesNotMatch(ci, /deployment_status/);
+  assert.match(ci, /jobs:\n  verify:/);
+  assert.match(ci, /\n  browser:/);
+  assert.doesNotMatch(ci, /staging-smoke-test/);
+  assert.match(smoke, /deployment_status:/);
+  assert.match(smoke, /github\.event\.deployment_status\.state/);
+  assert.match(smoke, /github\.event\.deployment\.environment/);
+  assert.match(smoke, /Production deployments skip the staging smoke test/);
+  assert.match(smoke, /node scripts\/smoketest\.js/);
+  assert.doesNotMatch(smoke, /^\s+if: github\.event/m);
 });
 
 test('smoke test hints at deployment protection for a non-JSON response with no bypass secret set', async () => {

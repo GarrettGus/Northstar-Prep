@@ -10,6 +10,14 @@ function sessionSecret() {
 }
 function digest(value) { return createHash('sha256').update(value).digest(); }
 
+// Constant-time equality for secrets and bearer tokens. Hashing first means
+// timingSafeEqual always sees equal-length buffers, so a mismatched
+// Authorization header cannot throw or leak length through an early return.
+export function secretsEqual(left, right) {
+  if (typeof left !== 'string' || typeof right !== 'string') return false;
+  return timingSafeEqual(digest(left), digest(right));
+}
+
 // --- Per-user password hashing (scrypt; no external dependency). ---
 export function hashPassword(password) {
   const salt = randomBytes(16);

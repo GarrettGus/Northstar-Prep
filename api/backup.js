@@ -1,4 +1,4 @@
-import { validSession, sameOrigin } from '../server/auth.js';
+import { validSession, sameOrigin, secretsEqual } from '../server/auth.js';
 import { readState, getMembership, listMembers, listPushSubscriptions, deletePushSubscription, insertBackupRecord, updateBackupOffSiteStatus, listBackupRecords, getBackupRecord, pruneBackups, pruneRequestMetrics, pruneExpiredCredentials, recordReadinessSnapshot, pruneReadinessHistory } from '../server/db.js';
 import { backupsConfigured, encryptBackup, decryptBackup } from '../server/backupCrypto.js';
 import { configured as offSiteConfigured, uploadBackupCopy, downloadBackupCopy, deleteBackupCopy } from '../server/backupBlobStore.js';
@@ -14,9 +14,10 @@ const retainCount = 30;
 
 // Vercel Cron always calls this path with GET, adding this header automatically once
 // CRON_SECRET is configured as an environment variable. See README for setup.
-function isCronRequest(req) {
+export function isCronRequest(req) {
   const secret = process.env.CRON_SECRET;
-  return Boolean(secret) && req.headers.authorization === `Bearer ${secret}`;
+  const header = req?.headers?.authorization;
+  return Boolean(secret) && typeof header === 'string' && secretsEqual(header, `Bearer ${secret}`);
 }
 
 // Tells every owner that the daily backup failed, so a silent failure doesn't wait for someone to
